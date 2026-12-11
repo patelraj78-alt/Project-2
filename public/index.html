@@ -1,47 +1,124 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GrainLedger — Farmer Supply, Cash Ledger &amp; Directory</title>
-    <link rel="stylesheet" href="/styles.css" />
-  </head>
-  <body>
-    <div id="app" class="app-shell">
-      <div id="header-root"></div>
-
-      <main class="main-container">
-        <div class="toolbar-bar">
-          <div class="search-box">
-            <span class="search-icon" aria-hidden="true">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            </span>
-            <input
-              id="farmer-search-input"
-              type="search"
-              placeholder="Search farmer name... (press /)"
-              aria-label="Search by farmer name"
-              autocomplete="off"
-            />
-            <button
-              id="search-clear-btn"
-              type="button"
-              class="search-clear is-hidden"
-              aria-label="Clear search"
-            >×</button>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GrainLedger · Procurement &amp; Settlement</title>
+  <link rel="stylesheet" href="/styles/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sticky Top Header -->
+    <header class="sticky-header">
+      <div class="header-left">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">GL</div>
+          <div class="brand-copy">
+            <span class="brand-name">GrainLedger</span>
+            <span class="brand-sep" aria-hidden="true">·</span>
+            <span class="brand-sub">Procurement &amp; Settlement</span>
           </div>
-
-          <div id="filters-root"></div>
         </div>
 
-        <div id="workspace-root"></div>
-      </main>
-    </div>
+        <nav class="module-tabs" aria-label="Primary modules">
+          <button type="button" class="tab-btn active" data-module="supply">
+            <span>Farmer Supply</span>
+            <span class="tab-count num" id="tab-count-supply">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-module="cash">
+            <span>Cash Ledger</span>
+            <span class="tab-count num" id="tab-count-cash">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-module="directory">
+            <span>Farmer Directory</span>
+            <span class="tab-count num" id="tab-count-directory">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-module="lending">
+            <span>Money Lending</span>
+            <span class="tab-count num" id="tab-count-lending">0</span>
+          </button>
+        </nav>
+      </div>
 
-    <div id="drawer-root"></div>
-    <div id="modal-root"></div>
-    <div id="toast-root" class="toast-container" aria-live="polite"></div>
+      <div class="header-actions">
+        <button type="button" id="hdr-add-supply-btn" class="btn btn-primary">
+          + Add Entry
+        </button>
+        <button type="button" id="hdr-add-cash-btn" class="btn btn-secondary">
+          + New Transaction
+        </button>
+        <button type="button" id="hdr-add-lending-btn" class="btn btn-secondary">
+          + Add Lending
+        </button>
+        <button type="button" id="hdr-rev-btn" class="btn btn-rev num" title="Open Native Version History">
+          Rev #0
+        </button>
+      </div>
+    </header>
 
-    <script type="module" src="/js/main.js"></script>
-  </body>
+    <!-- Global Toolbar -->
+    <section class="global-toolbar" aria-label="Search and status filters">
+      <div class="search-box">
+        <span class="search-icon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+        </span>
+        <input
+          id="global-search-input"
+          type="text"
+          class="search-input"
+          placeholder="Search farmer name..."
+          aria-label="Farmer Name search"
+          autocomplete="off"
+        />
+        <button type="button" id="global-search-clear" class="search-clear hidden" aria-label="Clear search">×</button>
+        <kbd class="search-kbd" title="Press / to search">/</kbd>
+      </div>
+
+      <div class="status-pills" id="status-filter-pills" role="group" aria-label="Settlement status filter">
+        <button type="button" class="status-pill active" data-status="all">
+          <span>All</span>
+          <span class="pill-count num">0</span>
+        </button>
+        <button type="button" class="status-pill" data-status="due">
+          <span>Balance Due</span>
+          <span class="pill-count num">0</span>
+        </button>
+        <button type="button" class="status-pill" data-status="settled">
+          <span>Settled</span>
+          <span class="pill-count num">0</span>
+        </button>
+        <button type="button" class="status-pill" data-status="extra">
+          <span>Extra Payment</span>
+          <span class="pill-count num">0</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Active Module Workspace -->
+    <main class="workspace-main" id="workspace-main"></main>
+  </div>
+
+  <!-- Form Modal Container -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog" id="modal-dialog"></div>
+  </div>
+
+  <!-- Slide-Over Chronological Farmer Profile Drawer -->
+  <div id="profile-drawer-backdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="Farmer Chronological Profile">
+    <aside class="slide-drawer slide-drawer-wide" id="profile-drawer"></aside>
+  </div>
+
+  <!-- Slide-Over Native Version History Drawer -->
+  <div id="version-drawer-backdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="Native Version History">
+    <aside class="slide-drawer" id="version-drawer"></aside>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
 </html>

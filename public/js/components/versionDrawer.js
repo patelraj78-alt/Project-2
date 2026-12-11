@@ -1,212 +1,297 @@
+import { todayIsoDate } from '../ledgerEngine.js';
 import {
   escapeHtml,
-  formatDiffValue,
-  formatTimestamp,
-  ICONS,
-} from '../format.js';
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatWeight,
+} from '../formatters.js';
 
-function getActionMeta(action) {
+function formatFieldVal(field, value) {
+  if (value === null || value === undefined || value === '') return '—';
+  if (
+    ['price', 'totalAmount', 'cashDeposited', 'balanceDue', 'extraPayment', 'monthlyInterest'].includes(
+      field
+    )
+  ) {
+    return formatCurrency(value);
+  }
+  if (field === 'ratePercent') {
+    return `${formatNumber(value)}%`;
+  }
+  if (['weightPerPacket', 'extraKg', 'totalWeight'].includes(field)) {
+    return formatWeight(value);
+  }
+  if (field === 'packet') {
+    return formatNumber(value);
+  }
+  if (field === 'date') {
+    return formatDate(value);
+  }
+  return escapeHtml(String(value));
+}
+
+function actionLabel(action) {
   switch (action) {
-    case 'created':
-      return { label: 'Created', cls: 'rev-created' };
-    case 'updated':
-      return { label: 'Updated', cls: 'rev-updated' };
-    case 'restored':
-      return { label: 'Restored', cls: 'rev-restored' };
-    case 'deleted':
-      return { label: 'Archived', cls: 'rev-deleted' };
+    case 'create':
+      return 'Created';
+    case 'edit':
+      return 'Edited';
+    case 'archive':
+      return 'Archived';
+    case 'restore':
+      return 'Restored';
     default:
-      return { label: action, cls: '' };
+      return 'Updated';
   }
 }
 
-export function renderVersionDrawer(snapshot) {
-  const { data, ui } = snapshot;
-  if (!ui.versionDrawerOpen) return '';
+export function createVersionDrawer(ctx) {
+  const backdrop = document.getElementById('version-drawer-backdrop');
+  const drawerEl = document.getElementById('version-drawer');
 
-  const filtered = data.revisions.filter((rev) => {
-    if (ui.versionFilterRecordId && rev.recordId !== ui.versionFilterRecordId) {
-      return false;
-    }
-    if (ui.versionFilterModule !== 'all' && rev.module !== ui.versionFilterModule) {
-      return false;
-    }
-    return true;
-  });
+  let moduleFilter = 'all'; // 'all' | 'supply' | 'cash'
+  let recordFilter = 'all'; // 'all' | recordId
 
-  // Identify latest revision per record so we don't show a redundant "Restore" button on the already active latest state
-  const latestRevisionByRecord = new Map();
-  for (const rev of data.revisions) {
-    if (!latestRevisionByRecord.has(rev.recordId)) {
-      latestRevisionByRecord.set(rev.recordId, rev.id);
-    }
+  function isOpen() {
+    return !backdrop.classList.contains('hidden');
   }
 
-  return `
-    <div class="drawer-backdrop" data-action="close-version-drawer" aria-hidden="true"></div>
-    <aside
-      class="drawer-panel"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="version-drawer-title"
-    >
+  function close() {
+    backdrop.classList.add('hidden');
+    drawerEl.innerHTML = '';
+  }
+
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) close();
+  });
+
+  function open({ module = 'all', recordId = 'all' } = {}) {
+    moduleFilter = module || 'all';
+    recordFilter = recordId || 'all';
+    render();
+    backdrop.classList.remove('hidden');
+  }
+
+  function downloadBackup() {
+    const state = ctx.store.getState();
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `grainledger-backup-${todayIsoDate()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    ctx.toast('JSON backup exported');
+  }
+
+  function render() {
+    const state = ctx.store.getState();
+    const revisions = (state.revisions || []).slice().sort((a, b) => b.revision - a.revision);
+
+    // Distinct records for record dropdown (scoped by moduleFilter)
+    const moduleLabels = {
+      supply: 'Supply',
+      cash: 'Cash',
+      lending: 'Lending',
+    };
+    const moduleTitles = {
+      supply: 'Farmer Supply',
+      cash: 'Cash Ledger',
+      lending: 'Money Lending',
+    };
+
+    const recordMap = new Map();
+    for (const r of revisions) {
+      if (moduleFilter !== 'all' && r.module !== moduleFilter) continue;
+      if (!recordMap.has(r.recordId)) {
+        const modTag = moduleLabels[r.module] || r.module;
+        recordMap.set(r.recordId, `${modTag}: ${r.recordLabel || r.farmerName || r.recordId}`);
+      }
+    }
+
+    if (recordFilter !== 'all' && !recordMap.has(recordFilter)) {
+      recordFilter = 'all';
+    }
+
+    const recordOptions = Array.from(recordMap.entries())
+      .map(
+        ([id, label]) =>
+          `<option value="${escapeHtml(id)}" ${recordFilter === id ? 'selected' : ''}>${escapeHtml(label)}</option>`
+      )
+      .join('');
+
+    // Track latest revision number per (module, recordId) and current archived state
+    const latestRevByRecord = new Map();
+    for (const r of revisions) {
+      const k = `${r.module}:${r.recordId}`;
+      if (!latestRevByRecord.has(k)) {
+        latestRevByRecord.set(k, r.revision);
+      }
+    }
+
+    const activeLookup = new Map();
+    for (const s of state.supplies) activeLookup.set(`supply:${s.id}`, s);
+    for (const c of state.cashTransactions) activeLookup.set(`cash:${c.id}`, c);
+    for (const l of state.lendings || []) activeLookup.set(`lending:${l.id}`, l);
+
+    const filteredRevs = revisions.filter((r) => {
+      if (moduleFilter !== 'all' && r.module !== moduleFilter) return false;
+      if (recordFilter !== 'all' && r.recordId !== recordFilter) return false;
+      return true;
+    });
+
+    const cardsHtml = filteredRevs.length
+      ? filteredRevs
+          .map((rev) => {
+            const key = `${rev.module}:${rev.recordId}`;
+            const currentRec = activeLookup.get(key);
+            const isLatestRev = latestRevByRecord.get(key) === rev.revision;
+            const canRestore = !(isLatestRev && currentRec && !currentRec.archived);
+
+            let diffHtml = '';
+            if (rev.action === 'create') {
+              const snap = rev.snapshot || {};
+              if (rev.module === 'supply') {
+                diffHtml = `<span class="diff-chip">Initial: <strong>${formatWeight(snap.totalWeight)}</strong> @ <strong>${formatCurrency(snap.price)}</strong> = <strong>${formatCurrency(snap.totalAmount)}</strong></span>`;
+              } else if (rev.module === 'lending') {
+                diffHtml = `<span class="diff-chip">Initial: Principal <strong>${formatCurrency(snap.totalAmount)}</strong> @ <strong>${formatNumber(snap.ratePercent)}%/mo</strong> = <strong>${formatCurrency(snap.monthlyInterest)}/mo</strong></span>`;
+              } else {
+                diffHtml = `<span class="diff-chip">Initial: Total <strong>${formatCurrency(snap.totalAmount)}</strong> · Deposited <strong>${formatCurrency(snap.cashDeposited)}</strong> · Due <strong>${formatCurrency(snap.balanceDue)}</strong></span>`;
+              }
+            } else if (Array.isArray(rev.changes) && rev.changes.length > 0) {
+              diffHtml = rev.changes
+                .map(
+                  (d) =>
+                    `<span class="diff-chip">${escapeHtml(d.label)}: <strong>${formatFieldVal(d.field, d.before)} → ${formatFieldVal(d.field, d.after)}</strong></span>`
+                )
+                .join('');
+            } else {
+              diffHtml = `<span class="diff-chip">Snapshot recorded</span>`;
+            }
+
+            return `
+              <div class="version-card">
+                <div class="version-card-head">
+                  <div class="version-badges">
+                    <span class="ver-badge num">#${rev.revision}</span>
+                    <span class="ver-badge num">v${rev.recordVersion}</span>
+                    <span class="action-badge ${escapeHtml(rev.action)}">${actionLabel(rev.action)}</span>
+                    <span class="type-tag ${escapeHtml(rev.module)}">${escapeHtml(moduleTitles[rev.module] || rev.module)}</span>
+                  </div>
+                  ${
+                    canRestore
+                      ? `<button type="button" class="btn btn-sm vd-restore-btn" data-rev="${rev.revision}">Restore v${rev.recordVersion}</button>`
+                      : `<span class="cell-muted" style="font-size:11.5px;font-weight:600;">Current</span>`
+                  }
+                </div>
+                <div class="version-record-title">${escapeHtml(rev.recordLabel || rev.farmerName)}</div>
+                <div class="version-time num">
+                  ${formatDateTime(rev.timestamp)}${rev.restoredFromRevision ? ` · Restored from #${rev.restoredFromRevision} (v${rev.restoredFromVersion})` : ''}
+                </div>
+                <div class="diff-list">${diffHtml}</div>
+              </div>
+            `;
+          })
+          .join('')
+      : `<div class="empty-state">No revisions recorded for the selected filters.</div>`;
+
+    drawerEl.innerHTML = `
       <div class="drawer-header">
         <div>
-          <h2 id="version-drawer-title" class="drawer-title">Native Version History</h2>
-          <p class="drawer-subtitle">
-            Immutable revision snapshots maintained across Farmer Supply and Cash Ledger.
-          </p>
+          <h2 class="drawer-title">Native Version History</h2>
+          <div class="drawer-subtitle num">${revisions.length} immutable revision${revisions.length === 1 ? '' : 's'} across Supply, Cash &amp; Money Lending</div>
         </div>
-        <button
-          type="button"
-          class="icon-btn"
-          data-action="close-version-drawer"
-          aria-label="Close version history"
-        >${ICONS.close}</button>
-      </div>
-
-      <div class="version-filter-bar">
-        ${
-          ui.versionFilterRecordId
-            ? `
-          <div class="record-filter-banner">
-            <span>Filtered to selected entry</span>
-            <button type="button" class="link-btn" data-action="clear-record-history-filter">Show all revisions</button>
-          </div>
-        `
-            : `
-          <div class="profile-subtabs" role="tablist" aria-label="Filter revisions by module">
-            <button
-              type="button"
-              class="subtab-btn ${ui.versionFilterModule === 'all' ? 'is-active' : ''}"
-              data-action="set-version-module"
-              data-module="all"
-            >All (${data.revisions.length})</button>
-            <button
-              type="button"
-              class="subtab-btn ${ui.versionFilterModule === 'supply' ? 'is-active' : ''}"
-              data-action="set-version-module"
-              data-module="supply"
-            >Farmer Supply</button>
-            <button
-              type="button"
-              class="subtab-btn ${ui.versionFilterModule === 'ledger' ? 'is-active' : ''}"
-              data-action="set-version-module"
-              data-module="ledger"
-            >Cash Ledger</button>
-          </div>
-        `
-        }
+        <button type="button" class="close-btn" id="vd-close-btn" aria-label="Close">×</button>
       </div>
 
       <div class="drawer-body">
-        ${
-          filtered.length === 0
-            ? `<div class="empty-state"><p class="empty-title">No revisions recorded yet</p></div>`
-            : `
-          <div class="revision-list">
-            ${filtered
-              .map((rev) => {
-                const actionMeta = getActionMeta(rev.action);
-                const isLatestForRecord = latestRevisionByRecord.get(rev.recordId) === rev.id;
-                const canRestore = !isLatestForRecord || rev.action === 'deleted';
-
-                return `
-                  <article class="revision-card">
-                    <div class="revision-top">
-                      <div class="revision-badges">
-                        <span class="rev-num tabular">#${rev.revisionNumber}</span>
-                        <span class="rev-action ${actionMeta.cls}">${escapeHtml(actionMeta.label)}</span>
-                        <span class="rev-module">${rev.module === 'supply' ? 'Farmer Supply' : 'Cash Ledger'}</span>
-                        <span class="version-chip ${rev.versionAfter > 1 ? 'is-edited' : ''}">v${rev.versionAfter}</span>
-                      </div>
-                      <span class="rev-time tabular">${formatTimestamp(rev.timestamp)}</span>
-                    </div>
-
-                    <div class="revision-head-line">
-                      <strong>${escapeHtml(rev.farmerName)}</strong>
-                      <span class="rev-summary">${escapeHtml(rev.summary)}</span>
-                    </div>
-
-                    ${
-                      Array.isArray(rev.changes) && rev.changes.length > 0
-                        ? `
-                      <div class="diff-list">
-                        ${rev.changes
-                          .slice(0, 6)
-                          .map((diff) => {
-                            const beforeStr =
-                              diff.before === null || diff.before === undefined
-                                ? null
-                                : formatDiffValue(diff.field, diff.before);
-                            const afterStr = formatDiffValue(diff.field, diff.after);
-                            return `
-                              <div class="diff-row">
-                                <span class="diff-label">${escapeHtml(diff.label)}</span>
-                                <span class="diff-values tabular">
-                                  ${
-                                    beforeStr !== null
-                                      ? `<span class="diff-before">${escapeHtml(beforeStr)}</span> <span aria-hidden="true">→</span> `
-                                      : ''
-                                  }
-                                  <span class="diff-after">${escapeHtml(afterStr)}</span>
-                                </span>
-                              </div>
-                            `;
-                          })
-                          .join('')}
-                        ${
-                          rev.changes.length > 6
-                            ? `<div class="diff-more">+${rev.changes.length - 6} more fields captured in snapshot</div>`
-                            : ''
-                        }
-                      </div>
-                    `
-                        : ''
-                    }
-
-                    ${
-                      canRestore && rev.action !== 'deleted'
-                        ? `
-                      <div class="revision-actions">
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-xs"
-                          data-action="restore-revision"
-                          data-rev-id="${escapeHtml(rev.id)}"
-                        >${ICONS.restore} Restore v${rev.versionAfter}</button>
-                      </div>
-                    `
-                        : rev.action === 'deleted'
-                        ? `
-                      <div class="revision-actions">
-                        <span class="muted-note">Archived — restore an earlier version below to recover.</span>
-                      </div>
-                    `
-                        : ''
-                    }
-                  </article>
-                `;
-              })
-              .join('')}
-          </div>
-        `
-        }
-      </div>
-
-      <div class="drawer-footer">
-        <button type="button" class="btn btn-ghost btn-sm" data-action="export-json">
-          ${ICONS.download} Export JSON Backup
-        </button>
-        <div class="drawer-footer-right">
-          <button type="button" class="btn btn-ghost btn-sm" data-action="reset-demo">
-            Reset Sample Data
-          </button>
-          <button type="button" class="btn btn-danger-ghost btn-sm" data-action="clear-all">
-            Clear All
-          </button>
+        <div class="version-tools">
+          <button type="button" class="btn btn-sm btn-secondary" id="vd-export-btn">Export JSON Backup</button>
+          <button type="button" class="btn btn-sm" id="vd-reset-sample-btn">Reset Sample Data</button>
+          <button type="button" class="btn btn-sm btn-danger-ghost" id="vd-reset-blank-btn">Blank Reset</button>
         </div>
+
+        <div class="version-filter-row">
+          <select id="vd-module-select" class="select" aria-label="Filter revisions by module">
+            <option value="all" ${moduleFilter === 'all' ? 'selected' : ''}>All Modules</option>
+            <option value="supply" ${moduleFilter === 'supply' ? 'selected' : ''}>Farmer Supply</option>
+            <option value="cash" ${moduleFilter === 'cash' ? 'selected' : ''}>Cash Ledger</option>
+            <option value="lending" ${moduleFilter === 'lending' ? 'selected' : ''}>Money Lending</option>
+          </select>
+
+          <select id="vd-record-select" class="select" aria-label="Filter revisions by record">
+            <option value="all" ${recordFilter === 'all' ? 'selected' : ''}>All Records</option>
+            ${recordOptions}
+          </select>
+        </div>
+
+        <div>${cardsHtml}</div>
       </div>
-    </aside>
-  `;
+    `;
+
+    document.getElementById('vd-close-btn')?.addEventListener('click', close);
+    document.getElementById('vd-export-btn')?.addEventListener('click', downloadBackup);
+
+    document.getElementById('vd-reset-sample-btn')?.addEventListener('click', async () => {
+      if (!window.confirm('Reset ledger to seeded demo data? Current entries will be replaced.')) {
+        return;
+      }
+      await ctx.store.resetToSample();
+      moduleFilter = 'all';
+      recordFilter = 'all';
+      ctx.toast('Sample demo data restored');
+      ctx.onDataChanged();
+      render();
+    });
+
+    document.getElementById('vd-reset-blank-btn')?.addEventListener('click', async () => {
+      if (!window.confirm('Clear all entries and revisions to a blank ledger?')) {
+        return;
+      }
+      await ctx.store.resetToBlank();
+      moduleFilter = 'all';
+      recordFilter = 'all';
+      ctx.toast('Ledger cleared to blank state');
+      ctx.onDataChanged();
+      render();
+    });
+
+    document.getElementById('vd-module-select')?.addEventListener('change', (e) => {
+      moduleFilter = e.target.value;
+      recordFilter = 'all';
+      render();
+    });
+
+    document.getElementById('vd-record-select')?.addEventListener('change', (e) => {
+      recordFilter = e.target.value;
+      render();
+    });
+
+    drawerEl.querySelectorAll('.vd-restore-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const revNum = Number(btn.getAttribute('data-rev'));
+        try {
+          await ctx.store.restoreVersion(revNum);
+          ctx.toast(`Snapshot from #${revNum} restored`);
+          ctx.onDataChanged();
+          render();
+        } catch (err) {
+          ctx.toast(err.message || 'Restore failed', true);
+        }
+      });
+    });
+  }
+
+  return {
+    open,
+    close,
+    isOpen,
+    refreshIfOpen: () => {
+      if (isOpen()) render();
+    },
+  };
 }
