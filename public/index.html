@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GrainLedger — Farmer Supply, Cash Ledger &amp; Directory</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <div id="header-root"></div>
+
+      <main class="main-container">
+        <div class="toolbar-bar">
+          <div class="search-box">
+            <span class="search-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </span>
+            <input
+              id="farmer-search-input"
+              type="search"
+              placeholder="Search farmer name... (press /)"
+              aria-label="Search by farmer name"
+              autocomplete="off"
+            />
+            <button
+              id="search-clear-btn"
+              type="button"
+              class="search-clear is-hidden"
+              aria-label="Clear search"
+            >×</button>
+          </div>
+
+          <div id="filters-root"></div>
+        </div>
+
+        <div id="workspace-root"></div>
+      </main>
+    </div>
+
+    <div id="drawer-root"></div>
+    <div id="modal-root"></div>
+    <div id="toast-root" class="toast-container" aria-live="polite"></div>
+
+    <script type="module" src="/js/main.js"></script>
+  </body>
+</html>

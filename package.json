@@ -1,0 +1,15 @@
+{
+  "name": "grain-ledger",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Farmer Supply, Cash Ledger, and Farmer Directory with native version tracking",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
